@@ -1,0 +1,459 @@
+<title>Kurye QR Okuyucu PoC</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Yerleşim: tek sütunlu atölye föyü; şema ve tablolar kendi kaydırma kutusunda. */
+:root {
+  --bg: #F2F4F6; --surface: #FFFFFF; --ink: #17212B; --muted: #5B6875; --line: #D5DBE1;
+  --accent: #B84E08; --accent-soft: #FBE9DA; --code: #E8ECF0;
+  --w-power: #CC2F27; --w-3v3: #A86A10; --w-signal: #1B68AD;
+  --ok: #1B7A4B; --warn: #9A6200; --bad: #B3261E;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171D; --surface: #1A2129; --ink: #E4E9EE; --muted: #9AA7B4; --line: #2E3A46;
+    --accent: #F08A3C; --accent-soft: #38261A; --code: #232C36;
+    --w-power: #F26B63; --w-3v3: #E0A84A; --w-signal: #6CB4F0;
+    --ok: #5BC48C; --warn: #E0B050; --bad: #F2857D; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171D; --surface: #1A2129; --ink: #E4E9EE; --muted: #9AA7B4; --line: #2E3A46;
+  --accent: #F08A3C; --accent-soft: #38261A; --code: #232C36;
+  --w-power: #F26B63; --w-3v3: #E0A84A; --w-signal: #6CB4F0;
+  --ok: #5BC48C; --warn: #E0B050; --bad: #F2857D; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6; }
+.page { max-width: 880px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 72px; display: flex; flex-direction: column; gap: 56px; }
+header, section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(40px, 8vw, 60px); letter-spacing: -0.01em; }
+h2 { font-size: 30px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+h3 { font-size: 21px; }
+p, ul, ol { margin: 0; max-width: 66ch; }
+ul, ol { padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.lead { font-size: 19px; color: var(--ink); }
+.muted { color: var(--muted); font-size: 14px; }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--code); padding: 1px 5px; border-radius: 3px; }
+pre { margin: 0; background: var(--code); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13.5px; line-height: 1.55; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.scroll { overflow-x: auto; min-width: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; border-bottom-color: var(--ink); }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td .pin { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+tfoot td { font-weight: 600; border-bottom: none; }
+
+/* akış şeridi */
+.flow { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+.stage { flex: 1 1 180px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--ink); padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.stage.core { border-top-color: var(--accent); }
+.stage .where { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.stage p { font-size: 14.5px; line-height: 1.45; }
+
+/* QR içeriği bayt şeridi */
+.bytes { display: flex; min-width: 560px; font-family: var(--mono); font-size: 12.5px; }
+.bytes div { border: 1px solid var(--ink); margin-left: -1px; padding: 8px 8px 9px; display: flex; flex-direction: column; gap: 2px; background: var(--surface); }
+.bytes div:first-child { margin-left: 0; }
+.bytes b { font-weight: 500; }
+.bytes span { color: var(--muted); font-size: 11.5px; }
+.bytes .enc { background: var(--accent-soft); }
+
+/* şema */
+.wiring { background: var(--surface); border: 1px solid var(--line); padding: 8px; }
+.wiring svg { display: block; min-width: 780px; width: 100%; height: auto; }
+.comp { fill: var(--bg); stroke: var(--ink); stroke-width: 1.4; }
+.t-title { font-family: var(--body); font-size: 14px; font-weight: 600; fill: var(--ink); }
+.t-sub { font-family: var(--body); font-size: 12px; fill: var(--muted); }
+.t-pin { font-family: var(--mono); font-size: 12px; fill: var(--ink); }
+.wire { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.w-power { stroke: var(--w-power); } .w-3v3 { stroke: var(--w-3v3); stroke-dasharray: 7 4; }
+.w-signal { stroke: var(--w-signal); } .w-gnd { stroke: var(--ink); }
+.dot-power { fill: var(--w-power); }
+.tag rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.2; }
+.tag text { font-family: var(--mono); font-size: 10.5px; fill: var(--ink); text-anchor: middle; }
+.tag.v33 rect { stroke: var(--w-3v3); } .tag.v33 text { fill: var(--w-3v3); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 26px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 7px; }
+.legend .l3 { border-top-style: dashed; }
+
+/* adımlar */
+ol.steps { list-style: none; padding: 0; counter-reset: step; gap: 22px; max-width: none; }
+ol.steps > li { counter-increment: step; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 12px; }
+ol.steps > li::before { content: counter(step); font-family: var(--display); font-size: 34px; line-height: 1; color: var(--accent); }
+ol.steps > li > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.state { font-family: var(--mono); font-size: 12px; font-weight: 500; padding: 2px 8px; border: 1.5px solid; white-space: nowrap; }
+.state.ok { color: var(--ok); } .state.warn { color: var(--warn); } .state.bad { color: var(--bad); }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; max-width: 66ch; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.two > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+</style>
+
+<div class="page">
+
+<header>
+  <span class="eyebrow">PoC kurulum rehberi · Ekim 2026</span>
+  <h1>Kurye QR Okuyucu</h1>
+  <p class="lead">Kargo poşetindeki şifreli QR kodu telefonsuz ve internetsiz okuyan el cihazı. Kodu kendi anahtarıyla çözer, sonucu kendi ekranında gösterir, kayıtları Wi-Fi bulduğunda sunucuya bırakır.</p>
+  <p class="muted">Bu sayfa şemayı, malzemeyi ve kurulumu anlatır. Kodların tamamı proje klasöründedir.</p>
+</header>
+
+<section>
+  <h2>Nasıl çalışır</h2>
+  <div class="flow">
+    <div class="stage">
+      <span class="where">Bilgisayar</span>
+      <h3>Etiket üretimi</h3>
+      <p><code>make_qr.py</code> kargo bilgisini AES-256-GCM ile şifreler, QR olarak basar. Anahtar yalnızca burada ve cihazda durur.</p>
+    </div>
+    <div class="stage">
+      <span class="where">Kargo poşeti</span>
+      <h3>Şifreli QR</h3>
+      <p>Telefonla okutan biri anlamsız bir metin görür. Altında yalnızca kargo numarası yazar.</p>
+    </div>
+    <div class="stage core">
+      <span class="where">Cihaz</span>
+      <h3>Oku, çöz, kaydet</h3>
+      <p>GM67 okur, ESP32-S3 çözer ve doğrular, tekrar okumayı yakalar, ekranda gösterir, dahili belleğe yazar.</p>
+    </div>
+    <div class="stage">
+      <span class="where">Sunucu · Wi-Fi bulununca</span>
+      <h3>Kayıtların boşaltılması</h3>
+      <p>Cihaz bekleyen kayıtları gönderir, saatini ayarlar, Wi-Fi'yi kapatır.</p>
+    </div>
+  </div>
+
+  <h3>QR'ın içinde ne var</h3>
+  <div class="scroll">
+    <div class="bytes">
+      <div style="flex:1.1"><b>sürüm (2)</b><span>1 bayt</span></div>
+      <div style="flex:1.4"><b>anahtar no</b><span>1 bayt</span></div>
+      <div style="flex:2"><b>nonce</b><span>12 bayt, rastgele</span></div>
+      <div class="enc" style="flex:5"><b>kargoNo|ad soyad|adres|telefon</b><span>şifreli, en fazla 240 bayt</span></div>
+      <div style="flex:2.2"><b>doğrulama etiketi</b><span>16 bayt</span></div>
+    </div>
+  </div>
+  <p>Tamamı base64url metnine çevrilip QR'a yazılır. Örnek bir kargo 146–179 karakter tutar ve 49–53 modüllük bir QR üretir (en uzun adresle 73 modül). Tek bir bit değişirse doğrulama etiketi tutmaz ve cihaz kodu reddeder; anahtarı olmayan biri geçerli etiket üretemez.</p>
+</section>
+
+<section>
+  <h2>Malzeme listesi</h2>
+  <h3>Sipariş edilenler</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Parça</th><th>Adet</th><th>Görevi</th><th>Tutar</th></tr></thead>
+    <tbody>
+      <tr><td>LilyGO T-Display-S3</td><td class="num">1</td><td>İşlemci, 1,9″ ekran, pil şarj devresi, iki tuş</td><td class="num">1.289,45 TL</td></tr>
+      <tr><td>GM67 QR okuyucu modül</td><td class="num">1</td><td>QR'ı okur, metni seri hattan verir</td><td class="num">1.633,46 TL</td></tr>
+      <tr><td>MT3608 yükseltici modül</td><td class="num">1</td><td>GM67 için pilden 5 V üretir</td><td class="num">46,59 TL</td></tr>
+      <tr><td>IC206 90° sürgülü anahtar</td><td class="num">2</td><td>Açma/kapama (biri yedek)</td><td class="num">12,30 TL</td></tr>
+      <tr><td>Şaftsız titreşim motoru 10x3 mm</td><td class="num">2</td><td>Okuma sonucunu titreşimle bildirir</td><td class="num">139,76 TL</td></tr>
+      <tr><td>BC337-40 transistör, TO-92</td><td class="num">3</td><td>Motoru sürer</td><td class="num">12,54 TL</td></tr>
+      <tr><td>1N4148 diyot</td><td class="num">50</td><td>Motorun ters gerilimini söndürür</td><td class="num">38,82 TL</td></tr>
+      <tr><td>Çok damarlı montaj kablosu 24AWG, 20 m, mavi</td><td class="num">1</td><td>Bağlantılar</td><td class="num">123,63 TL</td></tr>
+      <tr><td>6,4 mm ısıyla daralan makaron, 1 m</td><td class="num">1</td><td>Kablo demetleri</td><td class="num">17,86 TL</td></tr>
+      <tr><td>Küçük metal basmalı buton</td><td class="num">2</td><td>Tetik (biri yedek)</td><td class="num">17,92 TL</td></tr>
+    </tbody>
+    <tfoot><tr><td>Sepet toplamı</td><td></td><td></td><td class="num">3.332,32 TL</td></tr></tfoot>
+  </table>
+  </div>
+
+  <h3>Alınacaklar</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Parça</th><th>Neden</th><th>Tahmini tutar</th></tr></thead>
+    <tbody>
+      <tr><td>3,7 V 3000 mAh LiPo pil, koruma devreli</td><td>Cihazın güç kaynağı</td><td class="num">400–600 TL</td></tr>
+      <tr><td>JST-GH 1,25 mm 2 pinli soketli kablo</td><td>Pili karta bağlar. Kartla birlikte geldiyse gerekmez.</td><td class="num">30–60 TL</td></tr>
+      <tr><td>DS3231 saat modülü + CR2032</td><td>İnternetsiz zaman damgası</td><td class="num">100–220 TL</td></tr>
+      <tr><td>Direnç, 470 Ω – 4,7 kΩ arası (ideali 1 kΩ)</td><td>Transistör base direnci</td><td class="num">20–40 TL</td></tr>
+      <tr><td>Lehim teli 0,8 mm, flaksli (Sn60/Pb40) + lehim fitili</td><td>Lehimleme</td><td class="num">100–200 TL</td></tr>
+      <tr><td>1,5–3 mm ince makaron</td><td>Tek tek lehim noktalarını yalıtır</td><td class="num">≈ 30 TL</td></tr>
+      <tr><td>Siyah ve kırmızı ince kablo</td><td>Güç ve GND'yi ayırt etmek için (mevcut kablo yalnızca mavi)</td><td class="num">50–100 TL</td></tr>
+    </tbody>
+    <tfoot><tr><td>Alınacaklar toplamı</td><td></td><td class="num">≈ 730–1.250 TL</td></tr></tfoot>
+  </table>
+  </div>
+  <p>Toplam proje maliyeti yaklaşık <strong>4.060–4.580 TL</strong> olur. Kasa kendi 3D yazıcıda basılırsa yalnızca filament gider. Havya ve multimetre gerekir; bütçeye eklenmediler.</p>
+  <p class="muted">"Alınacaklar" tutarları tahmindir, doğrulanmadı. 10 kΩ ve 20 kΩ dirençler yalnızca GM67'nin TX çıkışı 3,3 V'u aşarsa gerekir; önce modülü ölçün.</p>
+</section>
+
+<section>
+  <h2>Küçük parçaların ayrıntısı</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Parça</th><th>Nasıl görünür, nelere dikkat</th><th>Bağlantıdaki yeri</th></tr></thead>
+    <tbody>
+      <tr><td>Tetik butonu</td><td>Siparişteki küçük metal basmalı buton. Anlık (momentary) olmalı: basınca temas eder, bırakınca keser. Basınca kilitli kalan tipse tetik olarak çalışmaz.</td><td>Bir uç GPIO1, diğer uç GND. Direnç gerekmez, yazılım içteki pull-up'ı kullanır.</td></tr>
+      <tr><td>Sürgülü anahtar</td><td>IC206, 3 bacaklı, 90° (PCB tipi). Akım değeri ürün sayfasında yazmıyor; ısınırsa daha büyük bir anahtarla değiştirin.</td><td>Orta bacak ve bir yan bacak kullanılır. Pilin + hattına seri girer.</td></tr>
+      <tr><td>Direnç</td><td>Bacaklı (through-hole), 1/8–1/2 W, 470 Ω ile 4,7 kΩ arası herhangi bir değer. 1 kΩ: kahverengi, siyah, kırmızı halka. 1 Ω ya da 100 Ω altını kullanmayın. 10 kΩ tek başına sınırda; iki tanesi paralel (5 kΩ) olur. İki 470 Ω seri bağlanırsa ≈ 1 kΩ olur.</td><td>GPIO2 ile transistörün base ucu arasında.</td></tr>
+      <tr><td>NPN transistör</td><td>BC337-40, TO-92 kılıf (siyah yarım silindir, 3 bacak). Düz yüz size bakarken genelde C-B-E sırasıdır; satıcının datasheet'iyle doğrulayın.</td><td>Emitter GND'ye, base direnç üzerinden GPIO2'ye, collector motorun eksi ucuna.</td></tr>
+      <tr><td>1N4148 diyot</td><td>Küçük cam gövdeli, bir ucunda siyah çizgi (katot) olan diyot.</td><td>Motorun iki ucuna ters yönde paralel. Çizgili uç motorun artı (3V3) tarafına. Ters takılırsa motor kısa devre olur.</td></tr>
+      <tr><td>Titreşim motoru</td><td>10x3 mm şaftsız disk tip, iki telli. 3 V olduğunu doğrulayın.</td><td>Artı uç 3V3, eksi uç transistörün collector'ına.</td></tr>
+      <tr><td>Montaj kablosu</td><td>Siparişteki 24AWG çok damarlı kablo uygundur. Tek renk olduğu için güç ve GND uçlarını renkli bantla işaretleyin ya da siyah/kırmızı kablo ekleyin.</td><td>Tüm lehimli bağlantılar.</td></tr>
+      <tr><td>Pil kablosu</td><td>JST-GH 1,25 mm, 2 pinli. JST-PH 2,0 mm ve SH 1,0 mm uymaz. Pil koruma devreli olmalı ("protected", "PCM").</td><td>Kartın pil konnektörüne. Kırmızı/siyah renkler ters olabilir; bağlamadan önce multimetreyle artıyı ölçün.</td></tr>
+      <tr><td>Lehim teli</td><td>0,8 mm, içi flaksli. Sn60/Pb40 kolay akar; kurşunsuz daha yüksek ısı ister. Havya 300–350 °C, ince uç. Kurşunlu kullanırken ortamı havalandırın, sonra elinizi yıkayın.</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">GPIO13, 10, 1 ve 2'nin kartta başlık pini olarak çıkıp çıkmadığını kart gelince pin şemasından kontrol edin; bunu gerçek kartta doğrulamadım.</p>
+</section>
+
+<section>
+  <h2>Bütçe: TÜBİTAK 2209-A</h2>
+  <p>Önerilen bütçe: makine teçhizat 6.000 TL, sarf malzeme 3.000 TL, hizmet alımı ve ulaşım 0 TL. Çağrı duyurusuna göre başvurular kapandıktan sonra bütçede değişiklik yapılamaz; demirbaş niteliğindeki alımlar proje bitince üniversite envanterine kaydedilir.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Kalem</th><th>Parçalar</th><th>Tutar</th><th>Bütçe</th></tr></thead>
+    <tbody>
+      <tr><td>Makine teçhizat (demirbaş)</td><td>T-Display-S3, GM67; alınacak LiPo pil ve DS3231</td><td class="num">≈ 3.420–3.740 TL</td><td class="num">6.000 TL</td></tr>
+      <tr><td>Sarf malzeme</td><td>Motor, kablo, makaron, transistör, diyot, anahtar, buton; alınacak direnç, lehim, ince makaron, pil kablosu</td><td class="num">≈ 590–790 TL</td><td class="num">3.000 TL</td></tr>
+      <tr><td>Sınırda</td><td>MT3608 (46,59 TL) iki kaleme de yazılabilir</td><td class="num">46,59 TL</td><td></td></tr>
+      <tr><td>Hizmet alımı</td><td>Kasa dışarıda bastırılırsa buraya girer</td><td class="num">—</td><td class="num">0 TL</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout">Bu dağılım bir yorumdur. Kesin sınıflandırma, fatura biçimi (tek fatura, kalemler ayrı satırda, üniversite adına, proje numarasıyla) ve ödeme yolu için proje yürütücüsüne ve üniversitenin strateji/mali işler birimine danışın.</div>
+  <p class="muted">Kaynaklar: <a href="https://tubitak.gov.tr/sites/default/files/2026-06/2209-A_2025_Yili_Cagri_Duyurusu_V2_1.pdf">2209-A 2025 Yılı Çağrı Duyurusu</a>, <a href="https://tubitak.gov.tr/tubitak_content_files/ARDEB/destek_prog/yardimci_belgeler/Y1_Ekonomik_Kodlara_Iliskin_Aciklama.pdf">TÜBİTAK Proje Bütçesi Ekonomik Kodlarına İlişkin Açıklamalar</a>.</p>
+</section>
+
+<section>
+  <h2>Bağlantı şeması</h2>
+  <div class="scroll wiring">
+    <svg viewBox="0 0 950 590" role="img" aria-label="Bağlantı şeması: pil anahtardan geçip T-Display-S3 kartına ve MT3608 yükselticiye gider; MT3608 GM67 okuyucuyu 5 volt ile besler; GM67, DS3231, tetik butonu ve titreşim motoru kartın pinlerine bağlanır.">
+      <!-- teller -->
+      <path class="wire w-power" d="M200 290 H235"/>
+      <path class="wire w-power" d="M315 290 H360"/>
+      <path class="wire w-power" d="M338 290 V98 H360"/>
+      <circle class="dot-power" cx="338" cy="290" r="4.5"/>
+      <path class="wire w-gnd" d="M200 318 H360"/>
+      <path class="wire w-power" d="M580 98 H690"/>
+      <path class="wire w-signal" d="M690 122 H640 V230 H580"/>
+      <path class="wire w-signal" d="M690 146 H660 V256 H580"/>
+      <path class="wire w-3v3" d="M580 310 H690"/>
+      <path class="wire w-signal" d="M580 336 H690"/>
+      <path class="wire w-signal" d="M580 362 H690"/>
+      <path class="wire w-signal" d="M580 430 H690"/>
+      <path class="wire w-signal" d="M580 516 H690"/>
+
+      <!-- MT3608 -->
+      <rect class="comp" x="360" y="30" width="220" height="90"/>
+      <text class="t-title" x="470" y="54" text-anchor="middle">MT3608 yükseltici</text>
+      <text class="t-sub" x="470" y="72" text-anchor="middle">çıkışı 5,0 V'a ayarlayın</text>
+      <text class="t-pin" x="368" y="102">IN+</text>
+      <text class="t-pin" x="572" y="102" text-anchor="end">OUT+</text>
+      <g class="tag"><rect x="451" y="89" width="38" height="18" rx="9"/><text x="470" y="102">GND</text></g>
+
+      <!-- GM67 -->
+      <rect class="comp" x="690" y="30" width="230" height="140"/>
+      <text class="t-title" x="805" y="54" text-anchor="middle">GM67 QR okuyucu</text>
+      <text class="t-sub" x="805" y="72" text-anchor="middle">4 uçlu UART konnektörü</text>
+      <text class="t-pin" x="700" y="102">5V</text>
+      <text class="t-pin" x="700" y="126">TX</text>
+      <text class="t-pin" x="700" y="150">RX</text>
+      <g class="tag"><rect x="866" y="137" width="38" height="18" rx="9"/><text x="885" y="150">GND</text></g>
+
+      <!-- LiPo -->
+      <rect class="comp" x="30" y="230" width="170" height="105"/>
+      <text class="t-title" x="115" y="254" text-anchor="middle">LiPo pil</text>
+      <text class="t-sub" x="115" y="272" text-anchor="middle">3,7 V · 3000 mAh</text>
+      <text class="t-pin" x="192" y="294" text-anchor="end">+</text>
+      <text class="t-pin" x="192" y="322" text-anchor="end">−</text>
+
+      <!-- anahtar -->
+      <rect class="comp" x="235" y="272" width="80" height="36"/>
+      <text class="t-title" x="275" y="295" text-anchor="middle">Anahtar</text>
+
+      <!-- T-Display-S3 -->
+      <rect class="comp" x="360" y="170" width="220" height="390"/>
+      <text class="t-title" x="470" y="194" text-anchor="middle">LilyGO T-Display-S3</text>
+      <text class="t-sub" x="470" y="212" text-anchor="middle">ESP32-S3 + 1,9″ ekran</text>
+      <text class="t-pin" x="572" y="234" text-anchor="end">GPIO13 (RX)</text>
+      <text class="t-pin" x="572" y="260" text-anchor="end">GPIO10 (TX)</text>
+      <text class="t-pin" x="368" y="294">Pil +</text>
+      <text class="t-pin" x="368" y="322">Pil −</text>
+      <text class="t-pin" x="572" y="314" text-anchor="end">3V3</text>
+      <text class="t-pin" x="572" y="340" text-anchor="end">GPIO18 (SDA)</text>
+      <text class="t-pin" x="572" y="366" text-anchor="end">GPIO17 (SCL)</text>
+      <text class="t-pin" x="572" y="434" text-anchor="end">GPIO1</text>
+      <text class="t-pin" x="572" y="520" text-anchor="end">GPIO2</text>
+      <g class="tag"><rect x="370" y="507" width="38" height="18" rx="9"/><text x="389" y="520">GND</text></g>
+      <text class="t-sub" x="470" y="546" text-anchor="middle">USB-C: şarj ve yazılım yükleme</text>
+
+      <!-- DS3231 -->
+      <rect class="comp" x="690" y="262" width="230" height="124"/>
+      <text class="t-title" x="805" y="286" text-anchor="middle">DS3231 saat modülü</text>
+      <text class="t-pin" x="700" y="314">VCC</text>
+      <text class="t-pin" x="700" y="340">SDA</text>
+      <text class="t-pin" x="700" y="366">SCL</text>
+      <text class="t-sub" x="904" y="314" text-anchor="end">CR2032 pilli</text>
+      <g class="tag"><rect x="866" y="353" width="38" height="18" rx="9"/><text x="885" y="366">GND</text></g>
+
+      <!-- tetik -->
+      <rect class="comp" x="690" y="404" width="230" height="52"/>
+      <text class="t-title" x="700" y="435">Tetik butonu</text>
+      <g class="tag"><rect x="866" y="421" width="38" height="18" rx="9"/><text x="885" y="434">GND</text></g>
+
+      <!-- motor -->
+      <rect class="comp" x="690" y="474" width="230" height="100"/>
+      <text class="t-title" x="805" y="496" text-anchor="middle">Titreşim motoru</text>
+      <text class="t-pin" x="700" y="520">1 kΩ → NPN bazı</text>
+      <text class="t-sub" x="700" y="544">motor:</text>
+      <g class="tag v33"><rect x="742" y="531" width="38" height="18" rx="9"/><text x="761" y="544">3V3</text></g>
+      <text class="t-sub" x="786" y="544">↔ kollektör</text>
+      <text class="t-sub" x="700" y="564">emiter:</text>
+      <g class="tag"><rect x="742" y="551" width="38" height="18" rx="9"/><text x="761" y="564">GND</text></g>
+      <text class="t-sub" x="786" y="564">· motora ters diyot</text>
+    </svg>
+  </div>
+  <div class="legend">
+    <span><i style="border-color:var(--w-power)"></i>pil ve 5 V</span>
+    <span><i class="l3" style="border-color:var(--w-3v3)"></i>3,3 V</span>
+    <span><i style="border-color:var(--w-signal)"></i>sinyal</span>
+    <span><i style="border-color:var(--ink)"></i>GND</span>
+    <span>GND etiketli tüm uçlar birbirine bağlanır.</span>
+  </div>
+
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Kart pini</th><th>Bağlanan uç</th><th>Not</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pin">Pil konnektörü</span></td><td>Anahtar çıkışı (+), pil eksi ucu (−)</td><td>JST 1,25 mm, 2 uçlu. Kutupları ölçerek doğrulayın.</td></tr>
+      <tr><td><span class="pin">GPIO13</span></td><td>GM67 TX</td><td>3,3 V'u aşıyorsa 10 kΩ + 20 kΩ gerilim bölücü</td></tr>
+      <tr><td><span class="pin">GPIO10</span></td><td>GM67 RX</td><td></td></tr>
+      <tr><td><span class="pin">GPIO18 · GPIO17</span></td><td>DS3231 SDA · SCL</td><td>Modülü 3V3'ten besleyin</td></tr>
+      <tr><td><span class="pin">GPIO1</span></td><td>Tetik butonu</td><td>Diğer ucu GND; direnç gerekmez</td></tr>
+      <tr><td><span class="pin">GPIO2</span></td><td>1 kΩ (470 Ω – 4,7 kΩ olur) üzerinden transistör bazı</td><td>Motor uçlarına ters yönde 1N4148</td></tr>
+      <tr><td><span class="pin">GPIO14</span></td><td>—</td><td>Eşitleme tuşu. Kart üzerinde hazır; BOOT yazmayan tuş.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Anahtar pilin artı ucunu hem karta hem MT3608'e birden keser. Pil kartın USB-C girişinden şarj olur; şarj sırasında anahtar açık olmalı. LilyGO şarj akımını 500 mA olarak belirtiyor, 3000 mAh pil boştan yaklaşık 6–7 saatte dolar.</p>
+</section>
+
+<section>
+  <h2>Kurulum</h2>
+  <ol class="steps">
+    <li><div>
+      <h3>MT3608'i takmadan önce 5 V'a ayarlayın</h3>
+      <p>Girişine pili bağlayın, çıkışını multimetreyle ölçün, üzerindeki vidayı 5,0 V okuyana kadar çevirin. Bu modüller çoğu zaman yüksek bir gerilime ayarlı gelir ve o haliyle GM67'yi bozar.</p>
+    </div></li>
+    <li><div>
+      <h3>Pil kablosunun kutuplarını doğrulayın</h3>
+      <p>Kartın pil konnektöründeki + ve − işaretine bakın, pilin uçlarını multimetreyle ölçün. Hazır JST kablolarında renkler ters olabilir; ters bağlantı kartı bozar.</p>
+    </div></li>
+    <li><div>
+      <h3>Şemadaki bağlantıları lehimleyin</h3>
+      <p>GM67'ye güç verdikten sonra TX ucunu ölçün. 3,3 V civarındaysa doğrudan bağlayın; 5 V'a yakınsa gerilim bölücü kullanın.</p>
+    </div></li>
+    <li><div>
+      <h3>Bilgisayarı hazırlayın</h3>
+      <pre><code>pip install -r tools/requirements.txt
+pip install platformio</code></pre>
+    </div></li>
+    <li><div>
+      <h3>Anahtarı üretin</h3>
+      <pre><code>python tools/keygen.py</code></pre>
+      <p>Bu komut <code>keys/</code> klasörünü ve <code>firmware/include/secrets.h</code> dosyasını oluşturur. <code>secrets.h</code> içindeki Wi-Fi adı, şifresi ve sunucu adresini doldurun. Boş bırakırsanız cihaz yine çalışır, yalnızca eşitleme yapmaz.</p>
+    </div></li>
+    <li><div>
+      <h3>Yazılımı yükleyin</h3>
+      <pre><code>cd firmware
+pio run -t upload</code></pre>
+      <p>Yükleme başlamazsa kartın BOOT tuşunu basılı tutarak USB'yi takın. Ekranda "Hazir" yazısını görmelisiniz.</p>
+    </div></li>
+    <li><div>
+      <h3>Deneme etiketlerini basın</h3>
+      <pre><code>python tools/make_qr.py --csv tools/ornek_kargolar.csv</code></pre>
+      <p>PNG dosyaları <code>cikti/</code> klasörüne yazılır. En az 4 × 4 cm basın.</p>
+    </div></li>
+    <li><div>
+      <h3>Sunucuyu açın ve eşitleyin</h3>
+      <pre><code>python server/server.py</code></pre>
+      <p>Birkaç kod okutun, sonra karttaki eşitleme tuşuna (BOOT yazmayan) basın. Kayıtlar <code>http://bilgisayar-ip:8080/</code> adresinde listelenir.</p>
+    </div></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Cihaz ne gösterir</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Durum</th><th>Ekran</th><th>Titreşim</th><th>Kayıt</th></tr></thead>
+    <tbody>
+      <tr><td>Geçerli kargo</td><td>Üstte ince <span class="state ok">yeşil şerit</span> ve kargo no; altında ad soyad, adres (en fazla 3 satır), telefon. 10 saniye kalır.</td><td>1 kısa</td><td>Yazılır</td></tr>
+      <tr><td>Aynı kargo yeniden</td><td>Aynı ekran; uyarı yok, istendiği kadar okutulabilir</td><td>1 kısa</td><td>"Tekrar" olarak yazılır</td></tr>
+      <tr><td>Sahte, bozuk, yabancı QR</td><td><span class="state bad">GEÇERSİZ</span> nedeni</td><td>1 uzun</td><td>Yazılmaz</td></tr>
+      <tr><td>5 saniyede kod bulunamadı</td><td><span class="state warn">OKUNAMADI</span></td><td>2 orta</td><td>Yazılmaz</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Üst çubukta saat, gönderilmeyi bekleyen kayıt sayısı ve pil yüzdesi durur. Ekran 30 saniye hareketsizlikte kararır, tetikle uyanır. Ekrandaki yazı tipi Türkçe harf içermediği için adlar sadeleştirilir (Şahin → Sahin).</p>
+</section>
+
+<section>
+  <h2>Neyi doğruladım, neyi doğrulayamadım</h2>
+  <div class="two">
+    <div>
+      <h3>Bilgisayarda çalıştırıp doğruladım</h3>
+      <ul>
+        <li>QR üretimi ve çözümü, PNG'den geri okuma dahil.</li>
+        <li>Cihaz yazılımının mantığı: 32 kontrolün hepsi geçti. Şifre çözme gerçek mbedTLS ile, donanım (GM67, ekran, saat, Wi-Fi) taklit edilerek denendi.</li>
+        <li>Kapatıp açınca kayıtların, saatin ve tekrar kontrolünün korunması.</li>
+        <li>Kayıtların test sunucusuna ulaşması ve çift kayıt oluşmaması.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Masa testinde doğrulandı (6 Ekim 2026)</h3>
+      <ul>
+        <li>ESP32 için derleme ve yükleme; ekran ayarları.</li>
+        <li>Okuyucudan karta veri, karttan okuyucuya okut komutu.</li>
+        <li>Şifreli QR'ın gerçek donanımda çözülmesi; powerbank ile bilgisayarsız çalışma.</li>
+      </ul>
+      <h3>Henüz doğrulanmadı</h3>
+      <ul>
+        <li>Okuyucunun açılıştaki ayar komutuna verdiği onay beklenen biçimde değil; bu yüzden "okuyucu yanıt vermedi" uyarısı çıkıyor ama işleyiş etkilenmiyor.</li>
+        <li>Saat modülü, tetik butonu, titreşim motoru ve pil ile tam cihaz.</li>
+        <li>Pil ömrü. Ölçmeden güvenmeyin.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout">Okuyucu komutlara yanıt vermezse açılış ekranında uyarı çıkar. O durumda <code>config.h</code> içinde <code>SCANNER_HOST_MODE</code> değerini 0 yapın; modül fabrika ayarındaki sürekli okuma modunda çalışır, cihaz yalnızca dinler.</div>
+</section>
+
+<section>
+  <h2>PoC'de ölçülecekler</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Ölçüt</th><th>Nasıl</th><th>Önerilen eşik</th></tr></thead>
+    <tbody>
+      <tr><td>Okuma süresi</td><td>Tetikten titreşime, 20 poşet, video ile</td><td class="num">1 saniyenin altı</td></tr>
+      <tr><td>İlk denemede okuma oranı</td><td>50 okuma: düz, kırışık ve parlak poşet</td><td class="num">%95 ve üstü</td></tr>
+      <tr><td>Işık koşulları</td><td>Güneş altında, araç içinde, akşam</td><td>Hepsinde okuyabilmeli</td></tr>
+      <tr><td>Mesafe ve açı</td><td>5, 10, 15, 20 cm; 0°, 30°, 45°</td><td>Kayıt altına alın</td></tr>
+      <tr><td>Pil süresi</td><td>Tam şarjdan kapanana, saatte 30 okuma</td><td class="num">Bir vardiya</td></tr>
+      <tr><td>Hazır okuyucuyla kıyas</td><td>Aynı poşetler, piyasadaki yüzük tipi okuyucu</td><td>Daha yavaş olmamalı</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">Eşikler benim önerim; kendi operasyonunuza göre değiştirin.</p>
+</section>
+
+<section>
+  <h2>Sahaya çıkmadan önce</h2>
+  <ul>
+    <li><strong>Anahtar güvenliği.</strong> Anahtar şu an yazılımın içinde açık durur; cihazı ele geçiren biri okuyabilir. ESP32-S3'ün flash şifreleme ve güvenli açılış özellikleri açılmalı.</li>
+    <li><strong>Dijital imza.</strong> Amaç sahte etiketi önlemekse şifrelemeye imza eklenmeli. O zaman cihazda yalnızca açık anahtar durur ve çalınması etiket üretmeye yetmez.</li>
+    <li><strong>Kopya etiket.</strong> Tekrar kontrolü yalnızca aynı cihazın kayıtlarına bakar. Başka cihazda okunmuş bir kopyayı internetsiz ortamda yakalamak mümkün değildir.</li>
+    <li><strong>Sunucu bağlantısı.</strong> Şu an şifresiz HTTP; yalnızca yerel ağda deneme için uygundur.</li>
+    <li><strong>Pil.</strong> Uyku modu eklenmedi. Pil süresi yetmezse ilk bakılacak yer burasıdır.</li>
+  </ul>
+</section>
+
+</div>

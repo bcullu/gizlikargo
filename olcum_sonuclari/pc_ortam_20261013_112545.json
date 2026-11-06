@@ -1,0 +1,23 @@
+{
+  "tarih": "2026-10-13T11:26:51",
+  "isletim_sistemi": "Linux-7.2.8-100.fc43.x86_64-x86_64-with-glibc2.42",
+  "islemci": "Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz",
+  "makine": {
+    "model": "LENOVO 80YY Lenovo Y520-15IKBM",
+    "islemci": "Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz",
+    "cekirdek_fiziksel": 4,
+    "cekirdek_mantiksal": 8,
+    "bellek_gb": 15.5,
+    "isletim_sistemi_adi": "Fedora Linux 43 (Workstation Edition)",
+    "guc": "adaptor",
+    "guc_profili": "governor=powersave"
+  },
+  "python": "3.14.7",
+  "cryptography": "50.0.2",
+  "qrcode": "8.2",
+  "pillow": "12.3.0",
+  "tekrar": 1000,
+  "isinma": 50,
+  "tohum": 2209,
+  "zamanlayici": "time.perf_counter_ns, olcum sirasinda gc kapali"
+}

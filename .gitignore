@@ -1,0 +1,13 @@
+keys/
+firmware/include/secrets.h
+firmware/.pio/
+firmware/test_host/build/
+firmware/test_host/mbedtls/
+cikti/
+server/scans.db
+__pycache__/
+.venv/
+firmware/.venv/
+.vscode/
+.DS_Store
+olcum_sonuclari/fotograflar/

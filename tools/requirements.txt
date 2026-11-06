@@ -1,0 +1,7 @@
+cryptography>=42
+qrcode>=7.4
+pillow>=10
+# Yalnizca decode_qr.py --resim icin:
+# opencv-python
+# Yalnizca tools/olcum_cihaz.py icin:
+# pyserial
