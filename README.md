@@ -18,6 +18,16 @@ Görselleştirme İçin Bir Prototip Geliştirilmesi"** projesinin açık kaynak
 - **3D baskı kasa:** `kasa/`
 
 Görsel şema ve adım adım rehber için `docs/kurulum-rehberi.html` dosyasını tarayıcıda açın.
+## Prototip
+
+![Breadboard üzerindeki okuyucu prototipi](docs/gorseller/prototip_genel.jpg)
+
+![Prototipin üstten görünüşü](docs/gorseller/prototip_ustten.jpg)
+
+Breadboard üzerinde çalışan okuyucu: solda LilyGO T-Display-S3 (ESP32-S3, ekran), ortada
+DS3231 saat modülü, sağda GM67 QR okuyucu modülü; titreşim motoru, BC337 sürücü devresi ve
+krokodil kablolarla bağlı metal tetik butonu. Ölçümler bu düzenekle yapılmıştır.
+
 ## Nasıl çalışır
 
 1. Bilgisayarda `make_qr.py` kargo bilgisini AES-256-GCM ile şifreler ve QR basar.
