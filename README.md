@@ -15,6 +15,7 @@ Görselleştirme İçin Bir Prototip Geliştirilmesi"** projesinin açık kaynak
 - **Veri Çözümleme Modülü:** `tools/decode_qr.py` (çözme + bütünlük doğrulaması)
 - **Gömülü okuyucu:** `firmware/` (LilyGO T-Display-S3 + GM67 QR okuyucu)
 - **Ölçüm araçları ve sonuçları:** `tools/olcum_*.py`, `olcum_sonuclari/`
+- **Kargo etiketi veri envanteri:** `etiket_analizi/Kargo_Etiket_Analizi.xlsx`
 - **3D baskı kasa:** `kasa/`
 
 Görsel şema ve adım adım rehber için `docs/kurulum-rehberi.html` dosyasını tarayıcıda açın.
@@ -27,6 +28,8 @@ Görsel şema ve adım adım rehber için `docs/kurulum-rehberi.html` dosyasın�
 Breadboard üzerinde çalışan okuyucu: solda LilyGO T-Display-S3 (ESP32-S3, ekran), ortada
 DS3231 saat modülü, sağda GM67 QR okuyucu modülü; titreşim motoru, BC337 sürücü devresi ve
 krokodil kablolarla bağlı metal tetik butonu. Ölçümler bu düzenekle yapılmıştır.
+
+Kısa çalışma videoları: [okuma ve ekran](docs/gorseller/Ek4_video1_okuma_ve_ekran.mp4), [tetik ve okuyucu](docs/gorseller/Ek4_video2_tetik_ve_okuyucu.mp4).
 
 ## Nasıl çalışır
 
@@ -43,7 +46,10 @@ krokodil kablolarla bağlı metal tetik butonu. Ölçümler bu düzenekle yapıl
 | `firmware/test_host/` | Yazılımı bilgisayarda sahte donanımla çalıştıran senaryo testi |
 | `tools/` | Anahtar üretme, QR üretme, QR çözme |
 | `server/` | Kayıtları alan ve listeleyen test sunucusu |
-| `docs/` | Şema ve kurulum rehberi |
+| `olcum_sonuclari/` | Ham bilgisayar/cihaz ölçüm verileri, deney notları ve SHA-256 özetleri |
+| `etiket_analizi/` | 20 kargo etiketine ait veri envanteri ve veri gereksinimleri tablosu |
+| `kasa/` | 3D baskı kasa dosyaları (STL ve oluşturma betikleri) |
+| `docs/` | Şema, kurulum rehberi, prototip görselleri ve kısa videolar |
 
 ## Bağlantılar
 
